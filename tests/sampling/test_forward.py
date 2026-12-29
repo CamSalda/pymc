@@ -1158,7 +1158,44 @@ class TestSamplePPC:
         new_y_data = np.random.normal(size=(2,))
         with m:
             pm.set_data({"y_data": new_y_data})
+            pp = pm.sample_posterior_predictive(fake_idata, predictions=True, progressbar=False)
         assert pp.predictions["y"].shape == (1, 25, 2)
+        assert "y_data" in pp.predictions_constant_data
+
+    def test_discrete_observed_data_not_needed_in_pp(self):
+        with pm.Model(coords={"trial": range(5), "group": range(3)}) as m:
+            x_data = pm.Data("x_data", np.random.normal(size=5), dims="trial")
+            y_data = pm.Data("y_data", np.array([0, 1, 2, 1, 0]), dims="trial")
+            beta = pm.Normal("beta", dims="group")
+            p = pm.math.softmax(beta[None, :] * x_data[:, None], axis=-1)
+            pm.Categorical("y", p=p, observed=y_data, dims="trial")
+
+            prior = pm.sample_prior_predictive(draws=25).prior
+
+        fake_idata = az_from_dict({"posterior": prior})
+
+        with m:
+            pm.set_data({"x_data": np.random.normal(size=2)}, coords={"trial": range(2)})
+            pp = pm.sample_posterior_predictive(fake_idata, predictions=True, progressbar=False)
+        assert pp.predictions["y"].shape == (1, 25, 2)
+        assert "y_data" not in pp.predictions_constant_data
+
+    def test_derived_observed_data_not_needed_in_pp(self):
+        with pm.Model(coords={"trial": range(5)}) as m:
+            x_data = pm.Data("x_data", np.random.normal(size=5), dims="trial")
+            y_data = pm.Data("y_data", np.random.normal(size=5), dims="trial")
+            mu = pm.Normal("beta") * x_data
+            pm.Normal("y", mu=mu, sigma=1.0, observed=y_data - y_data.mean(), dims="trial")
+
+            prior = pm.sample_prior_predictive(draws=25).prior
+
+        fake_idata = az_from_dict({"posterior": prior})
+
+        with m:
+            pm.set_data({"x_data": np.random.normal(size=2)}, coords={"trial": range(2)})
+            pp = pm.sample_posterior_predictive(fake_idata, predictions=True, progressbar=False)
+        assert pp.predictions["y"].shape == (1, 25, 2)
+        assert "y_data" not in pp.predictions_constant_data
 
 
 @pytest.fixture(scope="class")

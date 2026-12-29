@@ -24,12 +24,14 @@ from pytensor.tensor.subtensor import AdvancedIncSubtensor
 from xarray.testing import assert_equal
 
 import pymc as pm
+import pymc.dims as pmd
 
 from pymc.backends.arviz import (
     DataTreeConverter,
     apply_function_over_dataset,
     dataset_to_point_list,
     find_constants,
+    find_predictions_constants,
     predictions_to_inference_data,
     to_inference_data,
 )
@@ -484,7 +486,7 @@ class TestDataPyMC:
 
     @pytest.mark.parametrize("constant_in_generative_graph", [True, False])
     def test_observed_data_also_constant(self, constant_in_generative_graph):
-        """Test that wen the same variable is used as constant data and observed data, it shows up in both groups."""
+        """Test that when the same variable is used as constant data and observed data, it shows up in both groups."""
         with pm.Model(coords={"trial": [0, 1, 2]}) as model:
             x = pm.Data("x", [1.0, 2.0, 3.0], dims=["trial"])
             sigma = pm.HalfNormal("sigma", 1)
@@ -511,6 +513,44 @@ class TestDataPyMC:
             x = pm.Data("x", [1.0, 2.0, 3.0])
             pm.Normal("y", pm.Normal("mu"), observed=x - x.mean())
         assert list(find_constants(model)) == ["x"]
+
+    def test_minibatch_observed_data_keeps_the_regressor(self):
+        with pm.Model() as model:
+            x = pm.Data("x", np.arange(10.0))
+            y = pm.Data("y", np.arange(10))
+            x_batch, y_batch = pm.Minibatch(x, y, batch_size=2)
+            rate = pm.math.exp(pm.Normal("b") * x_batch)
+            pm.Poisson("obs", rate, observed=y_batch, total_size=10)
+        assert "x" in find_constants(model)
+        assert "x" in find_predictions_constants(model)
+
+    def test_dims_discrete_observed_data(self):
+        with pm.Model(coords={"obs": range(4)}) as model:
+            y = pmd.Data("y", np.array([0, 1, 2, 1]), dims=("obs",))
+            x = pmd.Data("x", np.ones(4), dims=("obs",))
+            pmd.Poisson("obs_rv", pmd.HalfNormal("lam") * x, observed=y)
+        assert list(find_constants(model)) == ["y", "x"]
+        assert list(find_predictions_constants(model)) == ["x"]
+
+    @pytest.mark.parametrize("observed_in_generative_graph", [True, False])
+    def test_predictions_constants_follow_the_generative_graph(self, observed_in_generative_graph):
+        with pm.Model(coords={"trial": range(3)}) as model:
+            x = pm.Data("x", [1.0, 2.0, 3.0], dims="trial")
+            y = pm.Data("y", [1.0, 2.0, 3.0], dims="trial")
+            mu = pm.Normal("beta") * x
+            if observed_in_generative_graph:
+                mu = mu + y.sum()
+            pm.Normal("obs", mu, observed=y - y.mean(), dims="trial")
+        expected = ["x", "y"] if observed_in_generative_graph else ["x"]
+        assert list(find_predictions_constants(model)) == expected
+
+    def test_observed_data_read_by_a_potential(self):
+        with pm.Model() as model:
+            y = pm.Data("y", [1.0, 2.0, 3.0])
+            pm.Normal("obs", pm.Normal("mu"), observed=y, shape=3)
+            pm.Potential("penalty", -(y**2).sum())
+        assert list(find_constants(model)) == ["y"]
+        assert find_predictions_constants(model) == {}
 
     def test_predictions_constant_data(self):
         with pm.Model():
