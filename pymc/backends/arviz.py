@@ -30,6 +30,7 @@ import numpy as np
 import xarray
 
 from pytensor.graph import ancestors
+from pytensor.tensor.sharedvar import SharedVariable
 from rich.progress import Console
 from rich.theme import Theme
 from xarray import Dataset, DataTree
@@ -153,15 +154,20 @@ def find_observations(model: BaseModel) -> dict[str, Var]:
 def find_constants(model: BaseModel) -> dict[str, Var]:
     """If there are constants available, return them as a dictionary."""
     model_vars = model.basic_RVs + model.deterministics + model.potentials
-    generative_inputs = set(ancestors(model_vars))
     value_vars = set(model.rvs_to_values.values())
 
     constant_data = {}
     for var in model.data_vars:
-        # An observed value variable could also be part of the generative graph
-        if var in value_vars and var not in generative_inputs:
-            continue
-        constant_data[var.name] = extract_obs_data(var)
+        if var in value_vars:
+            # An observed value variable could also be part of the generative graph
+            if var not in ancestors(model_vars):
+                continue
+
+        if isinstance(var, SharedVariable):
+            var_value = var.get_value()
+        else:
+            var_value = var.data
+        constant_data[var.name] = var_value
 
     return constant_data
 
@@ -169,7 +175,11 @@ def find_constants(model: BaseModel) -> dict[str, Var]:
 def find_predictions_constants(model: BaseModel) -> dict[str, Var]:
     """Return the data the generative graph reads, which is all ``predictions_constant_data`` holds."""
     generative_inputs = set(ancestors(model.basic_RVs + model.deterministics))
-    return {var.name: extract_obs_data(var) for var in model.data_vars if var in generative_inputs}
+    return {
+        name: value
+        for name, value in find_constants(model).items()
+        if model[name] in generative_inputs
+    }
 
 
 def patch_nutpie_idata(

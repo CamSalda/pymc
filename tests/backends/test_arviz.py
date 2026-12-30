@@ -544,6 +544,14 @@ class TestDataPyMC:
         expected = ["x", "y"] if observed_in_generative_graph else ["x"]
         assert list(find_predictions_constants(model)) == expected
 
+    def test_observed_data_read_only_by_a_deterministic(self):
+        with pm.Model(coords={"trial": range(3)}) as model:
+            x = pm.Data("x", [1.0, 2.0, 3.0], dims="trial")
+            pm.Deterministic("total", x.sum())
+            pm.Normal("obs", pm.Normal("mu"), observed=x, dims="trial")
+        assert list(find_constants(model)) == ["x"]
+        assert list(find_predictions_constants(model)) == ["x"]
+
     def test_observed_data_read_by_a_potential(self):
         with pm.Model() as model:
             y = pm.Data("y", [1.0, 2.0, 3.0])
