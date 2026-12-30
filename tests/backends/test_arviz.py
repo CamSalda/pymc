@@ -553,9 +553,9 @@ class TestDataPyMC:
         assert list(find_predictions_constants(model)) == ["x"]
 
     def test_observed_data_read_by_a_potential(self):
-        with pm.Model() as model:
-            y = pm.Data("y", [1.0, 2.0, 3.0])
-            pm.Normal("obs", pm.Normal("mu"), observed=y, shape=3)
+        with pm.Model(coords={"trial": range(3)}) as model:
+            y = pm.Data("y", [1.0, 2.0, 3.0], dims="trial")
+            pm.Normal("obs", pm.Normal("mu"), observed=y, dims="trial")
             pm.Potential("penalty", -(y**2).sum())
         assert list(find_constants(model)) == ["y"]
         assert find_predictions_constants(model) == {}

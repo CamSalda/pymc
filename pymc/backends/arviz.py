@@ -548,8 +548,10 @@ class DataTreeConverter:
     @requires("model")
     def constant_data_to_xarray(self):
         """Convert constant data to xarray."""
-        find = find_predictions_constants if self.predictions else find_constants
-        constant_data = find(self.model)
+        if self.predictions:
+            constant_data = find_predictions_constants(self.model)
+        else:
+            constant_data = find_constants(self.model)
         if not constant_data:
             return None
 

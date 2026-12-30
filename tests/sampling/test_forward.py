@@ -1163,10 +1163,10 @@ class TestSamplePPC:
         assert "y_data" in pp.predictions_constant_data
 
     def test_discrete_observed_data_not_needed_in_pp(self):
-        with pm.Model(coords={"trial": range(5), "group": range(3)}) as m:
+        with pm.Model(coords={"trial": range(5)}) as m:
             x_data = pm.Data("x_data", np.random.normal(size=5), dims="trial")
             y_data = pm.Data("y_data", np.array([0, 1, 2, 1, 0]), dims="trial")
-            beta = pm.Normal("beta", dims="group")
+            beta = pm.Normal("beta", shape=3)
             p = pm.math.softmax(beta[None, :] * x_data[:, None], axis=-1)
             pm.Categorical("y", p=p, observed=y_data, dims="trial")
 
